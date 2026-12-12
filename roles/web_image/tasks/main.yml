@@ -1,0 +1,34 @@
+- name: Установить Python, Flask, Gunicorn и Nginx
+  ansible.builtin.apt:
+    name: [python3, python3-flask, gunicorn, nginx]
+    update_cache: true
+    lock_timeout: 300
+    policy_rc_d: 101
+
+- name: Создать каталог приложения
+  ansible.builtin.file:
+    path: /opt/pr13
+    state: directory
+    mode: '0755'
+
+- name: Скопировать приложение и конфигурацию
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: '0644'
+  loop:
+    - {src: app.py, dest: /opt/pr13/app.py}
+    - {src: pr13-flask.service, dest: /etc/systemd/system/pr13-flask.service}
+    - {src: nginx.conf, dest: /etc/nginx/sites-available/default}
+
+- name: Проверить конфигурацию Nginx
+  ansible.builtin.command: nginx -t
+  changed_when: false
+
+- name: Отключить автозапуск служб в образе
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    state: stopped
+    daemon_reload: true
+  loop: [pr13-flask, nginx]

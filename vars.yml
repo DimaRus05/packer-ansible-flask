@@ -1,0 +1,3 @@
+vm_name: pr13-flask
+image_path: "{{ playbook_dir }}/output/pr13-flask.qcow2"
+host_port: 18080

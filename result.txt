@@ -1,0 +1,78 @@
+Фрагменты вывода команд
+
+$ packer build -color=false .
+==> qemu.ubuntu: Provisioning with Ansible...
+    qemu.ubuntu: TASK [web_image : Установить Python, Flask, Gunicorn и Nginx] ******************
+    qemu.ubuntu: TASK [web_image : Скопировать приложение и конфигурацию] ***********************
+    qemu.ubuntu: TASK [web_image : Проверить конфигурацию Nginx] ********************************
+    qemu.ubuntu: default                    : ok=6    changed=4    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+Build 'qemu.ubuntu' finished after 32 seconds 510 milliseconds.
+--> qemu.ubuntu: VM files in directory: output
+
+$ shasum -a 256 output/pr13-flask.qcow2
+e940caeb0b3860bb691f9585b38ce3949ca0ff805e35f91007053ab7358cf486  output/pr13-flask.qcow2
+
+$ ansible-playbook -i inventory.ini deploy.yml -e host_port=28080
+TASK [Создать ВМ из образа Packer] *********************************************
+changed: [localhost]
+TASK [Сверить путь и SHA-256 образа] *******************************************
+ok: [localhost] => {
+    "changed": false,
+    "msg": "pr13-flask.qcow2 sha256:e940caeb0b3860bb691f9585b38ce3949ca0ff805e35f91007053ab7358cf486"
+}
+TASK [Запустить службы и включить автозапуск] **********************************
+changed: [lima-pr13-flask] => (item=pr13-flask)
+changed: [lima-pr13-flask] => (item=nginx)
+lima-pr13-flask            : ok=3    changed=1    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+localhost                  : ok=8    changed=2    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+
+$ curl -fsi --max-time 10 http://127.0.0.1:28080/
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+<h1>Flask</h1><p>Dmitry Rusanov | PMI4 | PR13</p>
+
+$ limactl list --format '{{.Name}} {{.Status}}'
+pr13-flask Running
+
+$ limactl shell --workdir=/ pr13-flask cat /etc/machine-id /proc/sys/kernel/random/boot_id
+511853c672134620b4e584fa638e3d5f
+3c7797cc-ab3c-48e1-bf5d-09df20da5cb8
+
+$ limactl stop pr13-flask
+time="2026-12-14T15:46:24+03:00" level=info msg="The instance pr13-flask has shut down"
+
+$ limactl start --tty=false pr13-flask
+time="2026-12-14T15:46:31+03:00" level=info msg="READY. Run `limactl shell pr13-flask` to open the shell."
+
+$ limactl shell --workdir=/ pr13-flask cat /etc/machine-id /proc/sys/kernel/random/boot_id
+511853c672134620b4e584fa638e3d5f
+d2f4f0b9-7910-472b-b2f5-0a893995cbb5
+
+$ limactl shell --workdir=/ pr13-flask systemctl is-enabled pr13-flask nginx
+enabled
+enabled
+
+$ limactl shell --workdir=/ pr13-flask systemctl is-active pr13-flask nginx
+active
+active
+
+$ limactl shell --workdir=/ pr13-flask curl -fsi http://127.0.0.1:80/
+HTTP/1.1 200 OK
+Server: nginx/1.24.0 (Ubuntu)
+<h1>Flask</h1><p>Dmitry Rusanov | PMI4 | PR13</p>
+
+$ ansible-playbook -i inventory.ini deploy.yml -e host_port=28080
+TASK [Создать ВМ из образа Packer] *********************************************
+skipping: [localhost]
+lima-pr13-flask            : ok=3    changed=0    unreachable=0    failed=0    skipped=0    rescued=0    ignored=0
+localhost                  : ok=6    changed=0    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0
+
+$ limactl list --format '{{.Name}} {{.Status}}'
+pr13-flask Running
+
+$ limactl shell --workdir=/ pr13-flask cat /etc/machine-id /proc/sys/kernel/random/boot_id
+511853c672134620b4e584fa638e3d5f
+d2f4f0b9-7910-472b-b2f5-0a893995cbb5
+
+$ curl -fsS http://127.0.0.1:28080/
+<h1>Flask</h1><p>Dmitry Rusanov | PMI4 | PR13</p>

@@ -1,0 +1,19 @@
+vmType: vz
+arch: aarch64
+images:
+  - location: {{ image_path | to_json }}
+    arch: aarch64
+    digest: "sha256:{{ image.stat.checksum }}"
+cpus: 2
+memory: 2GiB
+disk: 10GiB
+mounts: []
+containerd:
+  system: false
+  user: false
+ssh:
+  loadDotSSHPubKeys: false
+portForwards:
+  - guestPort: 80
+    hostIP: 127.0.0.1
+    hostPort: {{ host_port }}

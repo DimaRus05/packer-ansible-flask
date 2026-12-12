@@ -1,0 +1,83 @@
+- name: Запуск ВМ в Lima
+  hosts: controller
+  gather_facts: false
+  vars_files: [vars.yml]
+  tasks:
+    - name: Вычислить SHA-256 образа
+      ansible.builtin.stat:
+        path: "{{ image_path }}"
+        checksum_algorithm: sha256
+      register: image
+      failed_when: not (image.stat.isreg | default(false))
+
+    - name: Получить список ВМ
+      ansible.builtin.command: limactl list --quiet
+      register: machines
+      changed_when: false
+
+    - name: Создать ВМ из образа Packer
+      ansible.builtin.command:
+        argv: [limactl, create, --tty=false, "--name={{ vm_name }}", "-"]
+        stdin: "{{ lookup('template', 'templates/lima.yaml.j2') }}"
+      when: vm_name not in machines.stdout_lines
+
+    - name: Получить параметры ВМ
+      ansible.builtin.command:
+        argv: [limactl, list, --format, json, "{{ vm_name }}"]
+      register: vm_info
+      changed_when: false
+
+    - name: Прочитать конфигурацию Lima
+      ansible.builtin.set_fact:
+        vm: "{{ vm_info.stdout | from_json }}"
+
+    - name: Сверить путь и SHA-256 образа
+      vars:
+        disk: "{{ vm.config.images[0] }}"
+      ansible.builtin.assert:
+        that:
+          - disk.location == image_path
+          - disk.digest == 'sha256:' ~ image.stat.checksum
+        success_msg: "{{ disk.location | basename }} {{ disk.digest }}"
+        fail_msg: "ВМ {{ vm_name }} создана из другого образа"
+
+    - name: Запустить ВМ
+      ansible.builtin.command:
+        argv: [limactl, start, --tty=false, "{{ vm_name }}"]
+      when: vm.status != 'Running'
+
+    - name: Добавить ВМ в inventory
+      ansible.builtin.add_host:
+        name: "{{ vm.hostname }}"
+        groups: deployed
+        ansible_ssh_common_args: "-F {{ vm.sshConfigFile | quote }}"
+        ansible_python_interpreter: /usr/bin/python3
+      changed_when: false
+
+- name: Запуск приложения
+  hosts: deployed
+  gather_facts: false
+  vars_files: [vars.yml]
+  tasks:
+    - name: Дождаться подключения по SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 180
+
+    - name: Запустить службы и включить автозапуск
+      become: true
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop: [pr13-flask, nginx]
+
+    - name: Проверить страницу Flask через Nginx
+      delegate_to: localhost
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ host_port }}/"
+        return_content: true
+        use_proxy: false
+      register: page
+      until: page.status == 200 and 'Dmitry Rusanov | PMI4 | PR13' in page.content
+      retries: 20
+      delay: 2
